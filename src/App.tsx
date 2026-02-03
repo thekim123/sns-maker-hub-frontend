@@ -36,6 +36,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [naverUserId, setNaverUserId] = useState("");
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [loginUserId, setLoginUserId] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [naverMessage, setNaverMessage] = useState("");
   const [naverError, setNaverError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,11 +58,56 @@ export default function App() {
   useEffect(() => {
     let active = true;
 
+    const loadAuth = async () => {
+      try {
+        const expiresAt = Number(window.localStorage.getItem("hub_token_expires_at") ?? "0");
+        if (expiresAt && Date.now() > expiresAt) {
+          window.localStorage.removeItem("hub_access_token");
+          window.localStorage.removeItem("hub_token_expires_at");
+        }
+        const token = window.localStorage.getItem("hub_access_token") ?? "";
+        const response = await fetch("/auth/status", {
+          cache: "no-store",
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined
+        });
+        if (!response.ok) {
+          throw new Error(`API 오류: ${response.status}`);
+        }
+        const data = (await response.json()) as { ok: boolean; user_id?: string };
+        if (active) {
+          setIsLoggedIn(Boolean(data.ok));
+          if (data.ok && data.user_id) {
+            setNaverUserId(data.user_id);
+          }
+        }
+      } catch (err) {
+        if (active) {
+          setLoginError(err instanceof Error ? err.message : "로그인 상태 확인 실패");
+        }
+      } finally {
+        if (active) setAuthChecked(true);
+      }
+    };
+
+    loadAuth();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let active = true;
+
     const load = async () => {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetch("/api/status", { cache: "no-store" });
+        const token = window.localStorage.getItem("hub_access_token") ?? "";
+        const response = await fetch("/api/status", {
+          cache: "no-store",
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined
+        });
         if (!response.ok) {
           throw new Error(`API 오류: ${response.status}`);
         }
@@ -81,12 +130,17 @@ export default function App() {
       active = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [isLoggedIn]);
 
   const serverTime = useMemo(() => formatTime(status.server_time), [status.server_time]);
 
   const headers = useMemo(() => {
     const base: Record<string, string> = { "Content-Type": "application/json" };
+    const token = window.localStorage.getItem("hub_access_token") ?? "";
+    if (token) {
+      base.Authorization = `Bearer ${token}`;
+      return base;
+    }
     if (apiKey.trim()) {
       base["X-API-KEY"] = apiKey.trim();
     }
@@ -235,6 +289,67 @@ export default function App() {
     }
   };
 
+  const handleLogin = () => {
+    setLoginError(null);
+    if (!loginUserId.trim()) {
+      setLoginError("user_id를 입력해주세요.");
+      return;
+    }
+    window.location.href = `/auth/naver/login?user_id=${encodeURIComponent(loginUserId.trim())}`;
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/auth/logout", { method: "POST" });
+    } finally {
+      window.localStorage.removeItem("hub_access_token");
+      window.localStorage.removeItem("hub_token_expires_at");
+      setIsLoggedIn(false);
+      setAuthChecked(true);
+    }
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="page login">
+        <header className="hero">
+          <div>
+            <p className="eyebrow">SNS Maker Hub</p>
+            <h1>로그인 상태 확인 중</h1>
+            <p className="subtext">잠시만 기다려 주세요.</p>
+          </div>
+        </header>
+      </div>
+    );
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <div className="page login">
+        <header className="hero">
+          <div>
+            <p className="eyebrow">SNS Maker Hub</p>
+            <h1>네이버 로그인</h1>
+            <p className="subtext">대시보드를 사용하려면 네이버 로그인으로 인증이 필요합니다.</p>
+          </div>
+          <div className="hero-panel login-panel">
+            <p className="label">로그인</p>
+            <p className="muted">user_id를 입력한 뒤 네이버 로그인으로 이동합니다.</p>
+            <input
+              value={loginUserId}
+              onChange={(event) => setLoginUserId(event.target.value)}
+              placeholder="user_id"
+            />
+            {loginError && <p className="form-error">{loginError}</p>}
+            <button type="button" onClick={handleLogin}>
+              네이버로 로그인
+            </button>
+          </div>
+        </header>
+      </div>
+    );
+  }
+
   return (
     <div className="page">
       <header className="hero">
@@ -260,6 +375,9 @@ export default function App() {
               {status.ok ? "정상" : "점검 필요"}
             </strong>
           </div>
+          <button type="button" className="ghost small" onClick={handleLogout}>
+            로그아웃
+          </button>
         </div>
       </header>
 

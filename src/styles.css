@@ -338,6 +338,25 @@ button:hover {
   background: #fffdf8;
 }
 
+.login-panel input {
+  width: 100%;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 14px;
+  font-family: inherit;
+  background: #fffdf8;
+}
+
+.login {
+  min-height: 100vh;
+}
+
+.login-panel {
+  gap: 12px;
+  justify-items: start;
+}
+
 .form-grid .wide {
   grid-column: 1 / -1;
 }
