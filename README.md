@@ -1,19 +1,36 @@
 # sns-maker-hub-frontend
 
-React dashboard for SNS Maker Hub. It expects the API to be available at `/api`.
+SNS Maker Hub 상태 대시보드 프론트엔드입니다. `/api/status`를 통해 허브 상태, 큐, 최근 작업/게시물을 표시합니다.
 
-## Run (local)
+## 요구사항
+- Node.js 18+ (권장)
+
+## 로컬 실행
 ```powershell
 npm install
 npm run dev
 ```
-Open `http://localhost:5173`. Make sure the hub API is running on port 8000.
+- 기본 주소: `http://localhost:5173`
+- API는 `http://localhost:8000`에서 동작해야 합니다.
+- Vite 프록시가 `/api`, `/health`, `/naver`, `/posts`를 API로 전달합니다. (`vite.config.ts`)
 
-## Build
+## 빌드
 ```powershell
 npm run build
+npm run preview
 ```
 
-## Serve with Nginx
-Copy `dist/` to your web root (example: `/var/www/sns-maker-hub`) and use the Nginx config in
-`D:\workspace\sns-maker-hub\deploy\nginx\sns-maker.conf`.
+## 배포
+- `dist/`를 웹 루트에 배포합니다.
+- API는 같은 도메인에서 `/api`로 접근 가능해야 합니다.
+- 예시 Nginx 설정: `D:\workspace\sns-maker-hub\deploy\nginx\sns-maker.conf`
+
+## 네이버 연동 UI
+- 대시보드 하단에서 `user_id`를 입력해 `/naver/set`을 호출합니다.
+- `인증 링크 생성`을 누르면 `/naver/link` 결과를 받아 새 창에서 네이버 인증을 진행합니다.
+- 인증이 완료되면 `최신 글 게시`로 `/naver/publish`를 호출할 수 있습니다.
+- 최근 게시물 상세에서 특정 글을 선택해 게시할 수도 있습니다.
+
+## 트러블슈팅
+- `/api/status` 404: 허브 API 미실행 또는 리버스 프록시 경로 오류
+- CORS 오류: 서로 다른 도메인에서 호출 시 프록시 또는 동일 도메인 배포 필요
