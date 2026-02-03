@@ -59,6 +59,22 @@ export default function App() {
 
     const loadAuth = async () => {
       try {
+        const hash = window.location.hash.replace(/^#/, "");
+        if (hash.includes("access_token=")) {
+          const params = new URLSearchParams(hash);
+          const token = params.get("access_token") ?? "";
+          const expiresIn = Number(params.get("expires_in") ?? "0");
+          if (token) {
+            window.localStorage.setItem("hub_access_token", token);
+            if (expiresIn > 0) {
+              window.localStorage.setItem(
+                "hub_token_expires_at",
+                String(Date.now() + expiresIn * 1000)
+              );
+            }
+          }
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        }
         const expiresAt = Number(window.localStorage.getItem("hub_token_expires_at") ?? "0");
         if (expiresAt && Date.now() > expiresAt) {
           window.localStorage.removeItem("hub_access_token");
