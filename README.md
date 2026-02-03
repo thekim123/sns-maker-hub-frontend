@@ -12,7 +12,7 @@ npm run dev
 ```
 - 기본 주소: `http://localhost:5173`
 - API는 `http://localhost:8000`에서 동작해야 합니다.
-- Vite 프록시가 `/api`, `/health`, `/naver`, `/posts`를 API로 전달합니다. (`vite.config.ts`)
+- Vite 프록시가 `/api`, `/health`, `/naver`, `/posts`, `/auth`를 API로 전달합니다. (`vite.config.ts`)
 
 ## 빌드
 ```powershell
@@ -30,6 +30,10 @@ npm run preview
 - `인증 링크 생성`을 누르면 `/naver/link` 결과를 받아 새 창에서 네이버 인증을 진행합니다.
 - 인증이 완료되면 `최신 글 게시`로 `/naver/publish`를 호출할 수 있습니다.
 - 최근 게시물 상세에서 특정 글을 선택해 게시할 수도 있습니다.
+
+## 로그인
+- 첫 진입 시 Auth0 OIDC 로그인 화면이 표시됩니다.
+- `/auth/login`으로 이동해 로그인한 뒤 대시보드를 사용합니다.
 
 ## 트러블슈팅
 - `/api/status` 404: 허브 API 미실행 또는 리버스 프록시 경로 오류
