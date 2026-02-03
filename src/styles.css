@@ -262,14 +262,6 @@ button:hover {
   border-radius: 999px;
 }
 
-.login {
-  min-height: 100vh;
-}
-
-.login-panel {
-  gap: 12px;
-  justify-items: start;
-}
 
 .detail {
   display: grid;

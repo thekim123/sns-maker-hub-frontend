@@ -50,30 +50,15 @@ export default function App() {
   const [postLoading, setPostLoading] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [accessToken, setAccessToken] = useState(
-    () => window.localStorage.getItem("hub_access_token") ?? ""
-  );
 
   useEffect(() => {
-    const expiresAt = Number(window.localStorage.getItem("hub_token_expires_at") ?? "0");
-    if (expiresAt && Date.now() > expiresAt) {
-      window.localStorage.removeItem("hub_access_token");
-      window.localStorage.removeItem("hub_id_token");
-      window.localStorage.removeItem("hub_token_type");
-      window.localStorage.removeItem("hub_token_expires_at");
-      setAccessToken("");
-    }
-
     let active = true;
 
     const load = async () => {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetch("/api/status", {
-          cache: "no-store",
-          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
-        });
+        const response = await fetch("/api/status", { cache: "no-store" });
         if (!response.ok) {
           throw new Error(`API 오류: ${response.status}`);
         }
@@ -102,23 +87,11 @@ export default function App() {
 
   const headers = useMemo(() => {
     const base: Record<string, string> = { "Content-Type": "application/json" };
-    if (accessToken) {
-      base.Authorization = `Bearer ${accessToken}`;
-      return base;
-    }
     if (apiKey.trim()) {
       base["X-API-KEY"] = apiKey.trim();
     }
     return base;
-  }, [apiKey, accessToken]);
-
-  const handleLogout = () => {
-    window.localStorage.removeItem("hub_access_token");
-    window.localStorage.removeItem("hub_id_token");
-    window.localStorage.removeItem("hub_token_type");
-    window.localStorage.removeItem("hub_token_expires_at");
-    setAccessToken("");
-  };
+  }, [apiKey]);
 
   const handleNaverSet = async () => {
     if (!naverUserId.trim()) {
@@ -262,29 +235,6 @@ export default function App() {
     }
   };
 
-  if (!accessToken) {
-    return (
-      <div className="page login">
-        <header className="hero">
-          <div>
-            <p className="eyebrow">SNS Maker Hub</p>
-            <h1>로그인이 필요합니다</h1>
-            <p className="subtext">
-              Auth0 OIDC로 로그인한 뒤 대시보드와 네이버 연동을 사용할 수 있습니다.
-            </p>
-          </div>
-          <div className="hero-panel login-panel">
-            <p className="label">로그인</p>
-            <p className="muted">계정 인증이 완료되면 자동으로 돌아옵니다.</p>
-            <a className="ghost" href="/auth/login">
-              Auth0로 로그인
-            </a>
-          </div>
-        </header>
-      </div>
-    );
-  }
-
   return (
     <div className="page">
       <header className="hero">
@@ -310,9 +260,6 @@ export default function App() {
               {status.ok ? "정상" : "점검 필요"}
             </strong>
           </div>
-          <button type="button" className="ghost small" onClick={handleLogout}>
-            로그아웃
-          </button>
         </div>
       </header>
 
