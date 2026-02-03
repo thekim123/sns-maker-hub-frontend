@@ -38,7 +38,6 @@ export default function App() {
   const [naverUserId, setNaverUserId] = useState("");
   const [authChecked, setAuthChecked] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [loginUserId, setLoginUserId] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [naverMessage, setNaverMessage] = useState("");
   const [naverError, setNaverError] = useState<string | null>(null);
@@ -291,11 +290,7 @@ export default function App() {
 
   const handleLogin = () => {
     setLoginError(null);
-    if (!loginUserId.trim()) {
-      setLoginError("user_id를 입력해주세요.");
-      return;
-    }
-    window.location.href = `/auth/naver/login?user_id=${encodeURIComponent(loginUserId.trim())}`;
+    window.location.href = "/auth/naver/login";
   };
 
   const handleLogout = async () => {
@@ -334,12 +329,7 @@ export default function App() {
           </div>
           <div className="hero-panel login-panel">
             <p className="label">로그인</p>
-            <p className="muted">user_id를 입력한 뒤 네이버 로그인으로 이동합니다.</p>
-            <input
-              value={loginUserId}
-              onChange={(event) => setLoginUserId(event.target.value)}
-              placeholder="user_id"
-            />
+            <p className="muted">네이버 로그인으로 이동합니다.</p>
             {loginError && <p className="form-error">{loginError}</p>}
             <button type="button" onClick={handleLogin}>
               네이버로 로그인

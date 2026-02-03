@@ -33,7 +33,7 @@ npm run preview
 
 ## 로그인
 - 대시보드 진입 시 네이버 로그인 화면이 표시됩니다.
-- `user_id` 입력 후 `/auth/naver/login`으로 이동해 인증을 완료합니다.
+- `/auth/naver/login`으로 이동해 인증을 완료합니다.
 
 
 ## 트러블슈팅
