@@ -275,6 +275,7 @@ export default function App() {
   };
 
   const handlePostDetail = async (postId: string) => {
+    setDetailOpen(true);
     setPostLoading(true);
     setPostError(null);
     try {
@@ -296,7 +297,6 @@ export default function App() {
         content: data.post.content,
         created_at: new Date(data.post.created_at * 1000).toISOString()
       });
-      setDetailOpen(true);
     } catch (err) {
       setPostError(err instanceof Error ? err.message : "알 수 없는 오류");
     } finally {
