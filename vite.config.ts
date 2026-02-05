@@ -10,7 +10,8 @@ export default defineConfig({
       "/health": "http://localhost:8000",
       "/naver": "http://localhost:8000",
       "/posts": "http://localhost:8000",
-      "/auth": "http://localhost:8000"
+      "/auth": "http://localhost:8000",
+      "/profile": "http://localhost:8000"
     }
   }
 });

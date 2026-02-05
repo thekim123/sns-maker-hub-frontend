@@ -12,7 +12,7 @@ npm run dev
 ```
 - 기본 주소: `http://localhost:5173`
 - API는 `http://localhost:8000`에서 동작해야 합니다.
-- Vite 프록시가 `/api`, `/health`, `/naver`, `/posts`, `/auth`를 API로 전달합니다. (`vite.config.ts`)
+- Vite 프록시가 `/api`, `/health`, `/naver`, `/posts`, `/auth`, `/profile`를 API로 전달합니다. (`vite.config.ts`)
 
 ## 빌드
 ```powershell
@@ -34,6 +34,12 @@ npm run preview
 ## 로그인
 - 대시보드 진입 시 네이버 로그인 화면이 표시됩니다.
 - `/auth/naver/login`으로 이동해 인증을 완료합니다.
+
+## 프로필 업데이트
+- 로그인 후 `프로필/텔레그램 인증` 섹션에서 `/profile` 조회가 가능합니다.
+- `텔레그램 인증 챌린지 생성` 버튼은 `POST /profile/telegram/challenge`를 호출합니다.
+- 응답의 `start_command`를 텔레그램 봇에 전송하면, 봇이 `POST /telegram/verify/complete`를 호출해 `telegram_id`를 갱신합니다.
+- nonce는 5분 유효하며 인증 실패 5회 시 해당 nonce는 폐기되어 다시 발급해야 합니다.
 
 
 ## 트러블슈팅

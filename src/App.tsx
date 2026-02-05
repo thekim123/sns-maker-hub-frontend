@@ -20,6 +20,25 @@ const formatUptime = (seconds: number) => {
   return `${minutes}분`;
 };
 
+const mapTelegramVerifyError = (detail: string) => {
+  if (!detail) return "";
+  if (detail === "invalid_nonce") return "유효하지 않거나 이미 사용된 nonce입니다.";
+  if (detail === "expired_nonce") return "nonce 유효시간(5분)이 지났습니다. 다시 생성해주세요.";
+  if (detail === "max_attempts_reached") return "인증 실패 횟수(5회)를 초과했습니다. nonce를 다시 생성해주세요.";
+  if (detail === "login_required") return "로그인이 필요합니다.";
+  if (detail === "not_registered") return "허브에 등록되지 않은 사용자입니다.";
+  return detail;
+};
+
+const readErrorDetail = async (response: Response) => {
+  try {
+    const data = (await response.json()) as { detail?: string };
+    return mapTelegramVerifyError(data.detail ?? "");
+  } catch {
+    return "";
+  }
+};
+
 const emptyStatus: StatusResponse = {
   ok: false,
   server_time: "",
@@ -31,6 +50,8 @@ const emptyStatus: StatusResponse = {
 };
 
 export default function App() {
+  const [activeView, setActiveView] = useState<"overview" | "activity" | "naver" | "profile">("overview");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [status, setStatus] = useState<StatusResponse>(emptyStatus);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +74,16 @@ export default function App() {
   const [postLoading, setPostLoading] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileSubmitting, setProfileSubmitting] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileMessage, setProfileMessage] = useState("");
+  const [profile, setProfile] = useState<{ user_id: string; telegram_id: string | null } | null>(null);
+  const [telegramChallenge, setTelegramChallenge] = useState<{
+    nonce: string;
+    start_command: string;
+    expires_in: number;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -144,6 +175,50 @@ export default function App() {
     return () => {
       active = false;
       window.clearInterval(timer);
+    };
+  }, [isLoggedIn]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let active = true;
+
+    const loadProfile = async () => {
+      setProfileLoading(true);
+      setProfileError(null);
+      try {
+        const token = window.localStorage.getItem("hub_access_token") ?? "";
+        const response = await fetch("/profile", {
+          cache: "no-store",
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined
+        });
+        if (!response.ok) {
+          throw new Error(`API 오류: ${response.status}`);
+        }
+        const data = (await response.json()) as {
+          ok: boolean;
+          profile?: { user_id: string; telegram_id?: string | null };
+        };
+        if (!data.profile) {
+          throw new Error("프로필 정보를 찾지 못했습니다.");
+        }
+        if (active) {
+          setProfile({
+            user_id: data.profile.user_id,
+            telegram_id: data.profile.telegram_id ?? null
+          });
+        }
+      } catch (err) {
+        if (active) {
+          setProfileError(err instanceof Error ? err.message : "프로필 조회 실패");
+        }
+      } finally {
+        if (active) setProfileLoading(false);
+      }
+    };
+
+    loadProfile();
+    return () => {
+      active = false;
     };
   }, [isLoggedIn]);
 
@@ -317,7 +392,82 @@ export default function App() {
       window.localStorage.removeItem("hub_token_expires_at");
       setIsLoggedIn(false);
       setAuthChecked(true);
+      setProfile(null);
+      setTelegramChallenge(null);
     }
+  };
+
+  const handleProfileRefresh = async () => {
+    setProfileLoading(true);
+    setProfileError(null);
+    setProfileMessage("");
+    try {
+      const token = window.localStorage.getItem("hub_access_token") ?? "";
+      const response = await fetch("/profile", {
+        cache: "no-store",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined
+      });
+      if (!response.ok) {
+        throw new Error(`API 오류: ${response.status}`);
+      }
+      const data = (await response.json()) as {
+        ok: boolean;
+        profile?: { user_id: string; telegram_id?: string | null };
+      };
+      if (!data.profile) {
+        throw new Error("프로필 정보를 찾지 못했습니다.");
+      }
+      setProfile({
+        user_id: data.profile.user_id,
+        telegram_id: data.profile.telegram_id ?? null
+      });
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "프로필 조회 실패");
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const handleTelegramChallenge = async () => {
+    setProfileSubmitting(true);
+    setProfileError(null);
+    setProfileMessage("");
+    setTelegramChallenge(null);
+    try {
+      const token = window.localStorage.getItem("hub_access_token") ?? "";
+      const response = await fetch("/profile/telegram/challenge", {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined
+      });
+      if (!response.ok) {
+        const detail = await readErrorDetail(response);
+        throw new Error(detail ? `API 오류: ${response.status} (${detail})` : `API 오류: ${response.status}`);
+      }
+      const data = (await response.json()) as {
+        ok: boolean;
+        nonce?: string;
+        start_command?: string;
+        expires_in?: number;
+      };
+      if (!data.nonce || !data.start_command || !data.expires_in) {
+        throw new Error("챌린지 생성 결과를 받지 못했습니다.");
+      }
+      setTelegramChallenge({
+        nonce: data.nonce,
+        start_command: data.start_command,
+        expires_in: data.expires_in
+      });
+      setProfileMessage("챌린지가 생성되었습니다. 텔레그램 봇에서 start_command를 전송한 뒤 인증 완료 버튼을 눌러 확인하세요.");
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "텔레그램 인증 챌린지 생성 실패");
+    } finally {
+      setProfileSubmitting(false);
+    }
+  };
+
+  const moveView = (view: "overview" | "activity" | "naver" | "profile") => {
+    setActiveView(view);
+    setMenuOpen(false);
   };
 
   if (!authChecked) {
@@ -358,12 +508,49 @@ export default function App() {
 
   return (
     <div className="page">
+      <div className="top-nav">
+        <button type="button" className="ghost small nav-btn" onClick={() => setMenuOpen((prev) => !prev)}>
+          메뉴
+        </button>
+        <p className="top-nav-title">SNS Maker Hub</p>
+        <button type="button" className="ghost small nav-btn" onClick={() => window.location.reload()}>
+          새로고침
+        </button>
+      </div>
+
+      {menuOpen && (
+        <div className="drawer-backdrop" onClick={() => setMenuOpen(false)}>
+          <aside className="drawer" onClick={(event) => event.stopPropagation()}>
+            <p className="label">이동</p>
+            <div className="drawer-list">
+              <button type="button" className="ghost nav-btn" onClick={() => moveView("overview")}>
+                개요
+              </button>
+              <button type="button" className="ghost nav-btn" onClick={() => moveView("activity")}>
+                작업/게시물
+              </button>
+              <button type="button" className="ghost nav-btn" onClick={() => moveView("naver")}>
+                네이버 연동
+              </button>
+              <button type="button" className="ghost nav-btn" onClick={() => moveView("profile")}>
+                프로필/텔레그램
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
       <header className="hero">
         <div>
           <p className="eyebrow">SNS Maker Hub</p>
-          <h1>작업 큐와 게시 흐름을 한 눈에</h1>
+          <h1>
+            {activeView === "overview" && "작업 큐와 게시 흐름을 한 눈에"}
+            {activeView === "activity" && "최근 작업과 게시물을 빠르게 확인"}
+            {activeView === "naver" && "네이버 인증과 게시 제어"}
+            {activeView === "profile" && "프로필과 텔레그램 인증"}
+          </h1>
           <p className="subtext">
-            허브 상태, 작업 처리 현황, 네이버 게시 결과를 빠르게 확인하세요.
+            햄버거 메뉴 또는 하단 버튼으로 화면을 전환해 필요한 영역만 집중해서 볼 수 있습니다.
           </p>
         </div>
         <div className="hero-panel">
@@ -399,90 +586,94 @@ export default function App() {
         </section>
       )}
 
-      <section className="grid">
-        <article className="card">
-          <h3>대기 작업</h3>
-          <p className="metric">{status.jobs.queued}</p>
-          <p className="caption">큐에 남아 있는 작업</p>
-        </article>
-        <article className="card">
-          <h3>처리 중</h3>
-          <p className="metric">{status.jobs.processing}</p>
-          <p className="caption">현재 진행 중인 작업</p>
-        </article>
-        <article className="card">
-          <h3>완료됨</h3>
-          <p className="metric">{status.jobs.done}</p>
-          <p className="caption">완료된 작업 누계</p>
-        </article>
-        <article className="card">
-          <h3>등록 사용자</h3>
-          <p className="metric">{status.users.registered}</p>
-          <p className="caption">허브 등록된 사용자</p>
-        </article>
-      </section>
+      {activeView === "overview" && (
+        <section className="grid">
+          <article className="card">
+            <h3>대기 작업</h3>
+            <p className="metric">{status.jobs.queued}</p>
+            <p className="caption">큐에 남아 있는 작업</p>
+          </article>
+          <article className="card">
+            <h3>처리 중</h3>
+            <p className="metric">{status.jobs.processing}</p>
+            <p className="caption">현재 진행 중인 작업</p>
+          </article>
+          <article className="card">
+            <h3>완료됨</h3>
+            <p className="metric">{status.jobs.done}</p>
+            <p className="caption">완료된 작업 누계</p>
+          </article>
+          <article className="card">
+            <h3>등록 사용자</h3>
+            <p className="metric">{status.users.registered}</p>
+            <p className="caption">허브 등록된 사용자</p>
+          </article>
+        </section>
+      )}
 
-      <section className="split">
-        <article className="panel">
-          <div className="panel-head">
-            <h2>최근 작업</h2>
-            <span className="badge">{status.jobs.recent.length}건</span>
-          </div>
-          {loading ? (
-            <p className="muted">데이터를 불러오는 중…</p>
-          ) : status.jobs.recent.length === 0 ? (
-            <p className="muted">최근 작업 기록이 없습니다.</p>
-          ) : (
-            <ul className="list">
-              {status.jobs.recent.map((job) => (
-                <li key={job.job_id}>
-                  <div>
-                    <p className="primary">Job {job.job_id}</p>
-                    <p className="secondary">User {job.user_id}</p>
-                  </div>
-                  <div className="meta">
-                    <span>{job.status}</span>
-                    <strong>{formatTime(job.updated_at)}</strong>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
-        <article className="panel">
-          <div className="panel-head">
-            <h2>최근 게시물</h2>
-            <span className="badge">{status.latest_posts.length}건</span>
-          </div>
-          {loading ? (
-            <p className="muted">데이터를 불러오는 중…</p>
-          ) : status.latest_posts.length === 0 ? (
-            <p className="muted">아직 생성된 글이 없습니다.</p>
-          ) : (
-            <ul className="list">
-              {status.latest_posts.map((post) => (
-                <li key={post.post_id}>
-                  <div>
-                    <p className="primary">{post.title}</p>
-                    <p className="secondary">User {post.user_id}</p>
-                  </div>
-                  <div className="meta">
-                    <span>생성</span>
-                    <strong>{formatTime(post.created_at)}</strong>
-                    <button
-                      type="button"
-                      className="ghost small"
-                      onClick={() => handlePostDetail(post.post_id)}
-                    >
-                      상세 보기
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
-      </section>
+      {activeView === "activity" && (
+        <section className="split">
+          <article className="panel">
+            <div className="panel-head">
+              <h2>최근 작업</h2>
+              <span className="badge">{status.jobs.recent.length}건</span>
+            </div>
+            {loading ? (
+              <p className="muted">데이터를 불러오는 중…</p>
+            ) : status.jobs.recent.length === 0 ? (
+              <p className="muted">최근 작업 기록이 없습니다.</p>
+            ) : (
+              <ul className="list">
+                {status.jobs.recent.map((job) => (
+                  <li key={job.job_id}>
+                    <div>
+                      <p className="primary">Job {job.job_id}</p>
+                      <p className="secondary">User {job.user_id}</p>
+                    </div>
+                    <div className="meta">
+                      <span>{job.status}</span>
+                      <strong>{formatTime(job.updated_at)}</strong>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+          <article className="panel">
+            <div className="panel-head">
+              <h2>최근 게시물</h2>
+              <span className="badge">{status.latest_posts.length}건</span>
+            </div>
+            {loading ? (
+              <p className="muted">데이터를 불러오는 중…</p>
+            ) : status.latest_posts.length === 0 ? (
+              <p className="muted">아직 생성된 글이 없습니다.</p>
+            ) : (
+              <ul className="list">
+                {status.latest_posts.map((post) => (
+                  <li key={post.post_id}>
+                    <div>
+                      <p className="primary">{post.title}</p>
+                      <p className="secondary">User {post.user_id}</p>
+                    </div>
+                    <div className="meta">
+                      <span>생성</span>
+                      <strong>{formatTime(post.created_at)}</strong>
+                      <button
+                        type="button"
+                        className="ghost small"
+                        onClick={() => handlePostDetail(post.post_id)}
+                      >
+                        상세 보기
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        </section>
+      )}
 
       {detailOpen && (
         <div className="modal-backdrop" onClick={() => setDetailOpen(false)}>
@@ -530,70 +721,150 @@ export default function App() {
         </div>
       )}
 
+      {activeView === "naver" && (
       <section className="panel naver">
-        <div className="panel-head">
-          <h2>네이버 블로그 연동</h2>
-          <span className="badge">OAuth</span>
-        </div>
-        <p className="muted">
-          서버에 저장된 Client 정보로 네이버 인증을 진행한 뒤 게시물을 발행할 수 있습니다.
-        </p>
-        <div className="form-grid">
-          <label>
-            <span>user_id</span>
-            <input
-              value={naverUserId}
-              onChange={(event) => setNaverUserId(event.target.value)}
-              placeholder="예: my-user"
-            />
-          </label>
-          <label>
-            <span>API Key (선택)</span>
-            <input
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              placeholder="X-API-KEY"
-            />
-          </label>
-        </div>
-
-        {naverError && <p className="form-error">{naverError}</p>}
-        {naverMessage && <p className="form-success">{naverMessage}</p>}
-
-        <div className="action-row">
-          <button type="button" onClick={handleNaverSet} disabled={isSubmitting}>
-            Client 등록
-          </button>
-          <button type="button" onClick={handleNaverLink} disabled={isSubmitting}>
-            인증 링크 생성
-          </button>
-          <button type="button" onClick={handleNaverPublish} disabled={isSubmitting}>
-            최신 글 게시
-          </button>
-          {authorizeUrl && (
-            <a className="ghost" href={authorizeUrl} target="_blank" rel="noreferrer">
-              네이버 인증 열기
-            </a>
-          )}
-        </div>
-      </section>
-
-      <section className="cta">
-        <div>
-          <h2>허브가 안정적으로 돌고 있어요</h2>
-          <p>
-            ALB + ACM 구성 후에도 이 화면에서 큐와 게시 상태를 바로 확인할 수 있습니다.
+          <div className="panel-head">
+            <h2>네이버 블로그 연동</h2>
+            <span className="badge">OAuth</span>
+          </div>
+          <p className="muted">
+            서버에 저장된 Client 정보로 네이버 인증을 진행한 뒤 게시물을 발행할 수 있습니다.
           </p>
-        </div>
-        <div className="cta-actions">
-          <button type="button" onClick={() => window.location.reload()}>
-            새로고침
-          </button>
-          <a href="/health" className="ghost">
-            헬스체크 확인
-          </a>
-        </div>
-      </section>
+          <div className="form-grid">
+            <label>
+              <span>user_id</span>
+              <input
+                value={naverUserId}
+                onChange={(event) => setNaverUserId(event.target.value)}
+                placeholder="예: my-user"
+              />
+            </label>
+            <label>
+              <span>API Key (선택)</span>
+              <input
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+                placeholder="X-API-KEY"
+              />
+            </label>
+          </div>
+
+          {naverError && <p className="form-error">{naverError}</p>}
+          {naverMessage && <p className="form-success">{naverMessage}</p>}
+
+          <div className="action-row">
+            <button type="button" onClick={handleNaverSet} disabled={isSubmitting}>
+              Client 등록
+            </button>
+            <button type="button" onClick={handleNaverLink} disabled={isSubmitting}>
+              인증 링크 생성
+            </button>
+            <button type="button" onClick={handleNaverPublish} disabled={isSubmitting}>
+              최신 글 게시
+            </button>
+            {authorizeUrl && (
+              <a className="ghost" href={authorizeUrl} target="_blank" rel="noreferrer">
+                네이버 인증 열기
+              </a>
+            )}
+          </div>
+        </section>
+      )}
+
+      {activeView === "profile" && (
+        <section className="panel naver">
+          <div className="panel-head">
+            <h2>프로필/텔레그램 인증</h2>
+          </div>
+          <div className="form-grid">
+            <label>
+              <span>연결된 telegram_id</span>
+              <input value={profile?.telegram_id ?? "-"} readOnly className="readonly" />
+            </label>
+          </div>
+          <p className="muted">
+            1) 텔레그램 인증하기 2) start_command를 복사해 봇에 전송 3) 인증 완료 버튼으로 반영 확인
+          </p>
+          <p className="muted">인증 번호는 5분동안 유효합니다.</p>
+          {profileLoading && <p className="muted">프로필 정보를 불러오는 중…</p>}
+          {profileError && <p className="form-error">{profileError}</p>}
+          {profileMessage && <p className="form-success">{profileMessage}</p>}
+          {telegramChallenge && (
+            <div className="content-block">
+              <p className="primary">nonce: {telegramChallenge.nonce}</p>
+              <p className="secondary">start_command: {telegramChallenge.start_command}</p>
+              <p className="secondary">만료: {telegramChallenge.expires_in}초</p>
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="ghost small"
+                  onClick={() => navigator.clipboard.writeText(telegramChallenge.start_command)}
+                >
+                  start_command 복사
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="action-row">
+            <button type="button" onClick={handleProfileRefresh} disabled={profileLoading || profileSubmitting}>
+              인증 완료
+            </button>
+            <button type="button" onClick={handleTelegramChallenge} disabled={profileLoading || profileSubmitting}>
+              텔레그램 인증하기
+            </button>
+          </div>
+        </section>
+      )}
+
+      {activeView === "overview" && (
+        <section className="cta">
+          <div>
+            <h2>허브가 안정적으로 돌고 있어요</h2>
+            <p>
+              ALB + ACM 구성 후에도 이 화면에서 큐와 게시 상태를 바로 확인할 수 있습니다.
+            </p>
+          </div>
+          <div className="cta-actions">
+            <button type="button" onClick={() => window.location.reload()}>
+              새로고침
+            </button>
+            <a href="/health" className="ghost">
+              헬스체크 확인
+            </a>
+          </div>
+        </section>
+      )}
+
+      <nav className="bottom-nav">
+        <button
+          type="button"
+          className={`ghost nav-btn ${activeView === "overview" ? "active" : ""}`}
+          onClick={() => moveView("overview")}
+        >
+          개요
+        </button>
+        <button
+          type="button"
+          className={`ghost nav-btn ${activeView === "activity" ? "active" : ""}`}
+          onClick={() => moveView("activity")}
+        >
+          작업
+        </button>
+        <button
+          type="button"
+          className={`ghost nav-btn ${activeView === "naver" ? "active" : ""}`}
+          onClick={() => moveView("naver")}
+        >
+          네이버
+        </button>
+        <button
+          type="button"
+          className={`ghost nav-btn ${activeView === "profile" ? "active" : ""}`}
+          onClick={() => moveView("profile")}
+        >
+          프로필
+        </button>
+      </nav>
     </div>
   );
 }

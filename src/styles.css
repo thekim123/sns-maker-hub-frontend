@@ -28,10 +28,86 @@ body {
 .page {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 40px 24px 80px;
+  padding: 24px 24px 120px;
   display: flex;
   flex-direction: column;
   gap: 32px;
+}
+
+.top-nav {
+  position: sticky;
+  top: 10px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--stroke);
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(10px);
+}
+
+.top-nav-title {
+  margin: 0;
+  font-weight: 700;
+}
+
+.nav-btn {
+  box-shadow: none;
+  transform: none;
+}
+
+.nav-btn:hover {
+  transform: none;
+}
+
+.nav-btn.active {
+  background: rgba(31, 122, 140, 0.12);
+  border-color: rgba(31, 122, 140, 0.4);
+  color: #0b5563;
+}
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(20, 18, 15, 0.25);
+  display: flex;
+  justify-content: flex-start;
+}
+
+.drawer {
+  width: min(320px, 82vw);
+  height: 100%;
+  background: #fffdf8;
+  border-right: 1px solid var(--stroke);
+  padding: 22px 16px;
+  box-shadow: 0 20px 36px rgba(0, 0, 0, 0.14);
+}
+
+.drawer-list {
+  margin-top: 10px;
+  display: grid;
+  gap: 10px;
+}
+
+.bottom-nav {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 35;
+  width: min(760px, calc(100% - 32px));
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  backdrop-filter: blur(10px);
 }
 
 .hero {
@@ -338,6 +414,11 @@ button:hover {
   background: #fffdf8;
 }
 
+.form-grid input.readonly {
+  background: #f5f2ea;
+  color: #4f4c46;
+}
+
 .login {
   min-height: 100vh;
 }
@@ -423,7 +504,7 @@ button:hover {
 
 @media (max-width: 640px) {
   .page {
-    padding: 32px 18px 60px;
+    padding: 20px 18px 110px;
   }
 
   .grid {
@@ -446,5 +527,16 @@ button:hover {
 
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .top-nav-title {
+    font-size: 14px;
+  }
+
+  .bottom-nav {
+    width: calc(100% - 20px);
+    bottom: 10px;
+    border-radius: 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
