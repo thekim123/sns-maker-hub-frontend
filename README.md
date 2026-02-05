@@ -12,12 +12,18 @@ npm run dev
 ```
 - 기본 주소: `http://localhost:5173`
 - API는 `http://localhost:8000`에서 동작해야 합니다.
-- Vite 프록시가 `/api`, `/health`, `/naver`, `/posts`, `/auth`, `/profile`를 API로 전달합니다. (`vite.config.ts`)
+- Vite 프록시가 `/api`, `/health`, `/naver`, `/posts`, `/auth`, `/profile`, `/jobs`를 API로 전달합니다. (`vite.config.ts`)
 
 ## 빌드
 ```powershell
 npm run build
 npm run preview
+```
+
+## 테스트
+```powershell
+npm run test
+npm run test:run
 ```
 
 ## 배포
@@ -34,6 +40,12 @@ npm run preview
 ## 로그인
 - 대시보드 진입 시 네이버 로그인 화면이 표시됩니다.
 - `/auth/naver/login`으로 이동해 인증을 완료합니다.
+
+## 일일 회고(깃 분석) 작업 등록
+- `작업` 화면에서 `repo_path`를 태그처럼 여러 개 추가하고, `author_query`, `since`, `until`, `max_commits`를 입력해 작업을 저장할 수 있습니다.
+- 프론트는 `POST /jobs`로 `task=git_author_post` payload를 저장합니다.
+- 여러 `repo_path`를 넣으면 경로별로 작업을 각각 생성합니다.
+- `sns-maker` 워커가 `/jobs/next`를 폴링해 처리한 뒤, 결과를 Hub `posts`에 저장합니다.
 
 ## 프로필 업데이트
 - 로그인 후 `프로필/텔레그램 인증` 섹션에서 `/profile` 조회가 가능합니다.

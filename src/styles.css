@@ -438,6 +438,21 @@ button:hover {
   gap: 12px;
 }
 
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tag-chip {
+  border: 1px solid var(--stroke);
+  background: #f5f2ea;
+  color: #3f3c36;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
 .form-error,
 .form-success {
   margin: 0;

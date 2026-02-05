@@ -39,6 +39,8 @@ const readErrorDetail = async (response: Response) => {
   }
 };
 
+const isIsoDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+
 const emptyStatus: StatusResponse = {
   ok: false,
   server_time: "",
@@ -48,6 +50,9 @@ const emptyStatus: StatusResponse = {
   naver: { linked_accounts: 0 },
   latest_posts: []
 };
+
+export const getNaverLoginUrl = (forceAccountSelect = false): string =>
+  forceAccountSelect ? "/auth/naver/login?auth_type=reprompt" : "/auth/naver/login";
 
 export default function App() {
   const [activeView, setActiveView] = useState<"overview" | "activity" | "naver" | "profile">("overview");
@@ -84,6 +89,15 @@ export default function App() {
     start_command: string;
     expires_in: number;
   } | null>(null);
+  const [gitRepoInput, setGitRepoInput] = useState("");
+  const [gitRepoPaths, setGitRepoPaths] = useState<string[]>([]);
+  const [gitAuthorQuery, setGitAuthorQuery] = useState("");
+  const [gitSinceDate, setGitSinceDate] = useState("");
+  const [gitUntilDate, setGitUntilDate] = useState("");
+  const [gitMaxCommits, setGitMaxCommits] = useState("80");
+  const [gitSubmitting, setGitSubmitting] = useState(false);
+  const [gitError, setGitError] = useState<string | null>(null);
+  const [gitMessage, setGitMessage] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -379,9 +393,10 @@ export default function App() {
     }
   };
 
-  const handleLogin = () => {
+  const handleLogin = (forceAccountSelect = false) => {
     setLoginError(null);
-    window.location.href = "/auth/naver/login";
+    const loginUrl = getNaverLoginUrl(forceAccountSelect);
+    window.location.assign(loginUrl);
   };
 
   const handleLogout = async () => {
@@ -465,6 +480,98 @@ export default function App() {
     }
   };
 
+  const handleGitRetrospectiveJob = async () => {
+    const resolvedUserId = (naverUserId || profile?.user_id || "").trim();
+    const currentInput = gitRepoInput.trim();
+    const repoPaths = Array.from(new Set([...(gitRepoPaths ?? []), ...(currentInput ? [currentInput] : [])]));
+    const authorQuery = gitAuthorQuery.trim();
+    const since = gitSinceDate.trim();
+    const until = gitUntilDate.trim();
+    const maxCommits = Number(gitMaxCommits.trim() || "0");
+
+    if (!resolvedUserId) {
+      setGitError("user_id를 찾지 못했습니다. 로그인 상태를 확인해주세요.");
+      return;
+    }
+    if (repoPaths.length === 0) {
+      setGitError("분석할 git 저장소 경로를 1개 이상 입력해주세요.");
+      return;
+    }
+    if (!authorQuery) {
+      setGitError("author_query(이메일 또는 이름)를 입력해주세요.");
+      return;
+    }
+    if (since && !isIsoDate(since)) {
+      setGitError("since 날짜 형식은 YYYY-MM-DD 이어야 합니다.");
+      return;
+    }
+    if (until && !isIsoDate(until)) {
+      setGitError("until 날짜 형식은 YYYY-MM-DD 이어야 합니다.");
+      return;
+    }
+    if (since && until && since > until) {
+      setGitError("since 날짜는 until 날짜보다 늦을 수 없습니다.");
+      return;
+    }
+    if (!Number.isInteger(maxCommits) || maxCommits <= 0 || maxCommits > 5000) {
+      setGitError("max_commits는 1~5000 사이의 정수여야 합니다.");
+      return;
+    }
+
+    setGitSubmitting(true);
+    setGitError(null);
+    setGitMessage("");
+    try {
+      const jobIds: string[] = [];
+      for (const repoPath of repoPaths) {
+        const response = await fetch("/jobs", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            user_id: resolvedUserId,
+            payload: {
+              task: "git_author_post",
+              repo_path: repoPath,
+              author_query: authorQuery,
+              since,
+              until,
+              max_commits: maxCommits
+            }
+          })
+        });
+        if (!response.ok) {
+          const detail = await readErrorDetail(response);
+          throw new Error(detail ? `API 오류: ${response.status} (${detail})` : `API 오류: ${response.status}`);
+        }
+        const data = (await response.json()) as { ok: boolean; job_id?: string };
+        if (!data.ok || !data.job_id) {
+          throw new Error("작업 등록 응답에 job_id가 없습니다.");
+        }
+        jobIds.push(data.job_id);
+      }
+      setGitRepoInput("");
+      setGitRepoPaths(repoPaths);
+      setGitMessage(
+        `작업 ${repoPaths.length}건이 저장되었습니다. job_id=${jobIds.join(", ")}. sns-maker 워커가 /jobs/next 폴링으로 처리 후 결과를 Hub 게시물에 저장합니다.`
+      );
+    } catch (err) {
+      setGitError(err instanceof Error ? err.message : "일일 회고 작업 등록 실패");
+    } finally {
+      setGitSubmitting(false);
+    }
+  };
+
+  const addGitRepoPath = () => {
+    const value = gitRepoInput.trim();
+    if (!value) return;
+    setGitRepoPaths((prev) => (prev.includes(value) ? prev : [...prev, value]));
+    setGitRepoInput("");
+  };
+
+  const removeGitRepoPath = (path: string) => {
+    setGitRepoPaths((prev) => prev.filter((item) => item !== path));
+  };
+
   const moveView = (view: "overview" | "activity" | "naver" | "profile") => {
     setActiveView(view);
     setMenuOpen(false);
@@ -497,9 +604,14 @@ export default function App() {
             <p className="label">로그인</p>
             <p className="muted">네이버 로그인으로 이동합니다.</p>
             {loginError && <p className="form-error">{loginError}</p>}
-            <button type="button" onClick={handleLogin}>
-              네이버로 로그인
-            </button>
+            <div className="action-row">
+              <button type="button" onClick={() => handleLogin(false)}>
+                네이버로 로그인
+              </button>
+              <button type="button" className="ghost small" onClick={() => handleLogin(true)}>
+                다른 계정으로 로그인
+              </button>
+            </div>
           </div>
         </header>
       </div>
@@ -612,67 +724,159 @@ export default function App() {
       )}
 
       {activeView === "activity" && (
-        <section className="split">
-          <article className="panel">
+        <>
+          <section className="panel naver">
             <div className="panel-head">
-              <h2>최근 작업</h2>
-              <span className="badge">{status.jobs.recent.length}건</span>
+              <h2>일일 회고(깃 분석) 작업 등록</h2>
+              <span className="badge">/jobs</span>
             </div>
-            {loading ? (
-              <p className="muted">데이터를 불러오는 중…</p>
-            ) : status.jobs.recent.length === 0 ? (
-              <p className="muted">최근 작업 기록이 없습니다.</p>
-            ) : (
-              <ul className="list">
-                {status.jobs.recent.map((job) => (
-                  <li key={job.job_id}>
-                    <div>
-                      <p className="primary">Job {job.job_id}</p>
-                      <p className="secondary">User {job.user_id}</p>
-                    </div>
-                    <div className="meta">
-                      <span>{job.status}</span>
-                      <strong>{formatTime(job.updated_at)}</strong>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </article>
-          <article className="panel">
-            <div className="panel-head">
-              <h2>최근 게시물</h2>
-              <span className="badge">{status.latest_posts.length}건</span>
+            <p className="muted">
+              날짜 범위와 저장소 정보를 저장하면, sns-maker 워커가 Hub의 작업 큐를 폴링해 글을 생성하고 결과를 Hub 게시물로 저장합니다.
+            </p>
+            <div className="form-grid">
+              <label>
+                <span>user_id</span>
+                <input
+                  value={(naverUserId || profile?.user_id || "").trim()}
+                  readOnly
+                  className="readonly"
+                />
+              </label>
+              <label>
+                <span>author_query (이메일/이름)</span>
+                <input
+                  value={gitAuthorQuery}
+                  onChange={(event) => setGitAuthorQuery(event.target.value)}
+                  placeholder="예: tacdo12@naver.com"
+                />
+              </label>
+              <label className="wide">
+                <span>repo_path (여러 개 가능)</span>
+                <input
+                  value={gitRepoInput}
+                  onChange={(event) => setGitRepoInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === ",") {
+                      event.preventDefault();
+                      addGitRepoPath();
+                    }
+                  }}
+                  placeholder="예: D:\\workspace\\my-repo"
+                />
+                <div className="action-row">
+                  <button type="button" className="ghost small" onClick={addGitRepoPath} disabled={gitSubmitting}>
+                    경로 추가
+                  </button>
+                </div>
+                <div className="tag-list">
+                  {gitRepoPaths.map((path) => (
+                    <button
+                      key={path}
+                      type="button"
+                      className="tag-chip"
+                      onClick={() => removeGitRepoPath(path)}
+                      disabled={gitSubmitting}
+                    >
+                      {path} x
+                    </button>
+                  ))}
+                </div>
+              </label>
+              <label>
+                <span>since (YYYY-MM-DD)</span>
+                <input
+                  value={gitSinceDate}
+                  onChange={(event) => setGitSinceDate(event.target.value)}
+                  placeholder="예: 2026-02-01"
+                />
+              </label>
+              <label>
+                <span>until (YYYY-MM-DD)</span>
+                <input
+                  value={gitUntilDate}
+                  onChange={(event) => setGitUntilDate(event.target.value)}
+                  placeholder="예: 2026-02-05"
+                />
+              </label>
+              <label>
+                <span>max_commits</span>
+                <input
+                  value={gitMaxCommits}
+                  onChange={(event) => setGitMaxCommits(event.target.value)}
+                  placeholder="80"
+                />
+              </label>
             </div>
-            {loading ? (
-              <p className="muted">데이터를 불러오는 중…</p>
-            ) : status.latest_posts.length === 0 ? (
-              <p className="muted">아직 생성된 글이 없습니다.</p>
-            ) : (
-              <ul className="list">
-                {status.latest_posts.map((post) => (
-                  <li key={post.post_id}>
-                    <div>
-                      <p className="primary">{post.title}</p>
-                      <p className="secondary">User {post.user_id}</p>
-                    </div>
-                    <div className="meta">
-                      <span>생성</span>
-                      <strong>{formatTime(post.created_at)}</strong>
-                      <button
-                        type="button"
-                        className="ghost small"
-                        onClick={() => handlePostDetail(post.post_id)}
-                      >
-                        상세 보기
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </article>
-        </section>
+            {gitError && <p className="form-error">{gitError}</p>}
+            {gitMessage && <p className="form-success">{gitMessage}</p>}
+            <div className="action-row">
+              <button type="button" onClick={handleGitRetrospectiveJob} disabled={gitSubmitting}>
+                일일 회고 작업 저장
+              </button>
+            </div>
+          </section>
+          <section className="split">
+            <article className="panel">
+              <div className="panel-head">
+                <h2>최근 작업</h2>
+                <span className="badge">{status.jobs.recent.length}건</span>
+              </div>
+              {loading ? (
+                <p className="muted">데이터를 불러오는 중…</p>
+              ) : status.jobs.recent.length === 0 ? (
+                <p className="muted">최근 작업 기록이 없습니다.</p>
+              ) : (
+                <ul className="list">
+                  {status.jobs.recent.map((job) => (
+                    <li key={job.job_id}>
+                      <div>
+                        <p className="primary">Job {job.job_id}</p>
+                        <p className="secondary">User {job.user_id}</p>
+                      </div>
+                      <div className="meta">
+                        <span>{job.status}</span>
+                        <strong>{formatTime(job.updated_at)}</strong>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+            <article className="panel">
+              <div className="panel-head">
+                <h2>최근 게시물</h2>
+                <span className="badge">{status.latest_posts.length}건</span>
+              </div>
+              {loading ? (
+                <p className="muted">데이터를 불러오는 중…</p>
+              ) : status.latest_posts.length === 0 ? (
+                <p className="muted">아직 생성된 글이 없습니다.</p>
+              ) : (
+                <ul className="list">
+                  {status.latest_posts.map((post) => (
+                    <li key={post.post_id}>
+                      <div>
+                        <p className="primary">{post.title}</p>
+                        <p className="secondary">User {post.user_id}</p>
+                      </div>
+                      <div className="meta">
+                        <span>생성</span>
+                        <strong>{formatTime(post.created_at)}</strong>
+                        <button
+                          type="button"
+                          className="ghost small"
+                          onClick={() => handlePostDetail(post.post_id)}
+                        >
+                          상세 보기
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          </section>
+        </>
       )}
 
       {detailOpen && (
